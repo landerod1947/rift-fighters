@@ -77,6 +77,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <section id="secNorm">
   <div class="bar">
     <select id="fVer"><option value="">Todas las versiones</option></select>
+    <select id="fDesde"><option value="">Todas las fechas</option><option value="2026-12-25">Desde el balance del 25 de diciembre</option></select>
     <label class="chk"><input type="checkbox" id="fOnline"> Solo partidas online</label>
     <input type="search" id="q" placeholder="Buscar personaje">
   </div>
@@ -85,11 +86,12 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <div id="vacioN" class="vacio hide"></div>
   <div id="tablaN">
   <div class="scroll"><table>
-    <thead><tr><th data-k="base">Personaje</th><th data-k="ver">Versión</th><th data-k="games" class="num">Partidas</th><th data-k="pick">Pickrate</th><th data-k="wr">Winrate</th></tr></thead>
+    <thead><tr><th data-k="base">Personaje</th><th data-k="ver">Versión</th><th data-k="games" class="num">Partidas</th><th data-k="pick">Pickrate</th><th data-k="wr">Winrate</th><th>Le gana más a</th><th>Pierde más contra</th></tr></thead>
     <tbody id="tb"></tbody>
   </table></div>
   <div class="note">Winrate = peleas ganadas por los equipos que llevaban al personaje. Pickrate = porcentaje de todas las elecciones de personaje.
-  Los personajes con menos de 10 partidas salen más tenues: con tan pocas peleas el número todavía no dice mucho.</div>
+  Los personajes con menos de 10 partidas salen más tenues: con tan pocas peleas el número todavía no dice mucho.<br>
+  Counters: toca un personaje para ver contra quién gana y pierde más. El marcador (3-1) son peleas ganadas y perdidas contra ese rival; un cruce con menos de 3 peleas es solo una pista.</div>
   </div>
   <div class="drop" id="drop">¿Tienes partidas propias? Arrastra aquí <b>rf_partidas.jsonl</b> o <b>rf_smash.jsonl</b> (están en la carpeta <b>save</b> del juego)
     o <label class="btn" style="padding:4px 10px">elige archivos<input type="file" id="file" multiple accept=".jsonl,.json,.txt" hidden></label>. Se quedan en tu navegador, no se suben.</div>
@@ -130,7 +132,7 @@ function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt
 const pct = x => (x*100).toFixed(1) + '%';
 const num = (x, d=1) => (isFinite(x) ? x : 0).toFixed(d);
 function parse(text){ const out=[]; for(const line of text.split(/\r?\n/)){ const t=line.trim(); if(!t) continue; try{ out.push(JSON.parse(t)); }catch(e){} } return out; }
-function keyOf(c){ return (c.char && c.char !== '?') ? c.char : c.name; }
+function keyOf(c){ return String(c.name || c.char || '?').trim().toLowerCase(); }
 const VERS = ['ADC','Forms','Grappler','Counter','Combo','Heavy','Rushdown','Omega','Neo','Legacy','Classic','Arcade','Alpha'];
 function splitName(n){
   const m = String(n||'').match(new RegExp('^(.+)\\s+(' + VERS.join('|') + ')\\s+Mode$','i'));
@@ -158,8 +160,8 @@ function tipoSmash(r){ const h = (r.jugadores||[]).filter(j => j.humano).length;
 
 /* ---------- peleas normales y torneos ---------- */
 function compute(){
-  const onlyOnline = $('fOnline').checked;
-  const recs = RECS.filter(r => r.modo === MODE && (TIPO === 'todos' || r.tipo === TIPO) && (!onlyOnline || r.online));
+  const onlyOnline = $('fOnline').checked, desde = $('fDesde').value;
+  const recs = RECS.filter(r => r.modo === MODE && (TIPO === 'todos' || r.tipo === TIPO) && (!onlyOnline || r.online) && (!desde || String(r.fecha||'') >= desde));
   const ch = {}; let picks = 0;
   for(const r of recs){
     for(const side of [1,2]){
@@ -180,6 +182,14 @@ function compute(){
   const list = Object.values(ch).map(o => ({...o, wr: o.games ? o.wins/o.games : 0, pick: picks ? o.games/picks : 0}));
   return {recs, list, picks};
 }
+/* ---------- counters: primero los cruces mas claros (la pelea unica pesa poco) ---------- */
+function cruces(o){
+  const mu = Object.entries(o.vs).map(([k,v]) => ({...v, k, l: v.games - v.wins, s: (v.wins + 2) / (v.games + 4)}));
+  return {gana: mu.filter(v => v.wins > v.l).sort((a,b) => b.s-a.s || b.games-a.games || a.name.localeCompare(b.name)),
+    pierde: mu.filter(v => v.wins < v.l).sort((a,b) => a.s-b.s || b.games-a.games || a.name.localeCompare(b.name)),
+    igual: mu.filter(v => v.wins === v.l).length};
+}
+function chipRival(v){ return v ? `<a href="#" class="riv" data-k="${encodeURIComponent(v.k)}" style="color:inherit${v.games<3?';opacity:.6':''}">${esc(v.name)}</a> <span class="pill">${v.wins}-${v.l}</span>` : '<span class="mu">-</span>'; }
 function mensajeVacio(modo, tipo){
   const t = tipo === 'todos' ? '' : ' de «' + TIPOS[tipo] + '»';
   let extra = '';
@@ -208,8 +218,8 @@ function render(){
     const few = o.games < 10, col = o.wr >= .55 ? 'wr-good' : (o.wr <= .45 ? 'wr-bad' : '');
     return `<tr class="row" data-k="${encodeURIComponent(o.key)}" style="${few?'opacity:.5':''}"><td>${esc(o.base)}</td><td>${o.ver ? `<span class="ver ${verClass(o.ver)}">${esc(o.ver)}</span>` : '<span class="ver unica">Versión única</span>'}</td><td class="num">${o.games}</td>
       <td><div class="meter"><i style="width:${Math.min(100,o.pick*100*8)}%;background:var(--cy)"></i></div> ${pct(o.pick)}</td>
-      <td class="${few?'':col}"><div class="meter"><i style="width:${o.wr*100}%;background:var(--or)"></i></div> ${pct(o.wr)}</td></tr>`;
-  }).join('') || '<tr><td colspan="5" class="mu">Ningún personaje coincide con el filtro.</td></tr>';
+      <td class="${few?'':col}"><div class="meter"><i style="width:${o.wr*100}%;background:var(--or)"></i></div> ${pct(o.wr)}</td><td>${chipRival(cruces(o).gana[0])}</td><td>${chipRival(cruces(o).pierde[0])}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="mu">Ningún personaje coincide con el filtro.</td></tr>';
   document.querySelectorAll('tr.row').forEach(tr => tr.onclick = () => { sel = decodeURIComponent(tr.dataset.k); render(); window.scrollTo({top:0,behavior:'smooth'}); });
   const d = sel && list.find(o => o.key === sel);
   if(d){
@@ -217,16 +227,15 @@ function render(){
     const mains = [...ps].sort((a,b) => b.games-a.games).slice(0,5);
     const best = ps.filter(p => p.games >= 5).sort((a,b) => b.wr-a.wr).slice(0,5);
     const li = arr => arr.length ? arr.map(p => `<li>${esc(p.n)} - ${p.games} partidas, ${pct(p.wr)} de victorias</li>`).join('') : '<li class="mu">Sin datos de jugadores todavía</li>';
-    const mu = Object.values(d.vs).filter(v => v.games >= 3).map(v => ({...v, wr: v.wins/v.games}));
-    const beats = [...mu].filter(v => v.wr > .5).sort((a,b) => b.wr-a.wr || b.games-a.games).slice(0,5);
-    const loses = [...mu].filter(v => v.wr < .5).sort((a,b) => a.wr-b.wr || b.games-a.games).slice(0,5);
-    const lv = (arr, win) => arr.length ? arr.map(v => { const s = splitName(v.name); return `<li>${esc(s.base)}${s.ver ? ` <span class="ver ${verClass(s.ver)}">${esc(s.ver)}</span>` : ''} - ${v.games} peleas, ${win ? pct(v.wr) + ' ganadas' : pct(1-v.wr) + ' perdidas'}</li>`; }).join('') : '<li class="mu">Aún no hay suficientes peleas</li>';
+    const cr = cruces(d);
+    const lv = arr => arr.length ? arr.slice(0,10).map(v => `<li>${chipRival(v)}${v.games<3 ? ' <span class="mu">pocas peleas</span>' : ''}</li>`).join('') : '<li class="mu">Todavía ninguno</li>';
     $('detail').innerHTML = `<div class="detail"><h2>${esc(d.base)} ${d.ver ? `<span class="ver ${verClass(d.ver)}">${esc(d.ver)}</span>` : ''}</h2>${d.games} partidas · winrate ${pct(d.wr)} · pickrate ${pct(d.pick)}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;margin-top:12px">
       ${ps.length ? `<div><b>Quiénes lo mainean</b><ol>${li(mains)}</ol></div><div><b>Quiénes son mejores con él</b> (5+ partidas)<ol>${li(best)}</ol></div>` : ''}
-      <div><b style="color:var(--gn)">Contra quiénes gana más</b> (3+ peleas)<ol>${lv(beats, true)}</ol></div><div><b style="color:var(--rd)">Contra quiénes pierde más</b> (3+ peleas)<ol>${lv(loses, false)}</ol></div></div>
+      <div><b style="color:var(--gn)">Le gana más a</b> (${cr.gana.length} rivales)<ol>${lv(cr.gana)}</ol></div><div><b style="color:var(--rd)">Sus counters: pierde más contra</b> (${cr.pierde.length} rivales)<ol>${lv(cr.pierde)}</ol></div></div>
       <button onclick="sel=null;render()">Cerrar</button></div>`;
   } else $('detail').innerHTML = '';
+  document.querySelectorAll('a.riv').forEach(a => a.onclick = e => { e.preventDefault(); e.stopPropagation(); sel = decodeURIComponent(a.dataset.k); render(); window.scrollTo({top:0,behavior:'smooth'}); });
 }
 
 /* ---------- Modo Smash ---------- */
@@ -321,7 +330,7 @@ function refresh(){
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { MODE = b.dataset.m; refresh(); });
 document.querySelectorAll('#tipos button').forEach(b => b.onclick = () => { TIPO = b.dataset.t; refresh(); });
-$('q').oninput = render; $('fVer').onchange = render; $('fOnline').onchange = render;
+$('q').oninput = render; $('fVer').onchange = render; $('fOnline').onchange = render; $('fDesde').onchange = render;
 $('sFmt').onchange = renderSmash; $('sCpu').onchange = renderSmash; $('sOnline').onchange = renderSmash; $('sq').oninput = renderSmash;
 document.querySelectorAll('#secNorm th').forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = (sortK===k) ? -sortDir : (k==='base'||k==='ver'?1:-1); sortK = k; render(); });
 document.querySelectorAll('#stb th').forEach(th => th.onclick = () => { const k = th.dataset.k; sSortDir = (sSortK===k) ? -sSortDir : (k==='base'||k==='ver'?1:-1); sSortK = k; renderSmash(); });
