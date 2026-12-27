@@ -354,18 +354,23 @@ async function pide(tabla){
   if(!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+// personajes que ya no estan en el juego: sus partidas viejas no se muestran
+const FUERA = new Set(['Maki Awakening']);
+const vigente = r => ![].concat(r.p1 || [], r.p2 || [], r.jugadores || []).some(z => z && (FUERA.has(z.name) || FUERA.has(z.char) || FUERA.has(z.nombre)));
 let nServ = 0, nLoc = 0;
 async function loadServer(){
   try {
-    const rows = await pide('partidas_publicas');
+    let rows = await pide('partidas_publicas');
     if(rows){
+      rows = rows.filter(vigente);
       RECS = RECS.filter(r => r.fuente !== 'servidor');
       rows.forEach(x => RECS.push(clasificar({fuente:'servidor', modo:'normal', tipo:'jvj', online:true, p1:x.p1, p2:x.p2, ganador:x.ganador, fecha:x.fecha, jugadores:{1:x.jugador1, 2:x.jugador2}})));
       nServ = rows.length;
       FUENTES.servidor = 'En vivo: ' + rows.length + ' partidas online' + (rows.length ? ' · última ' + new Date(rows[0].fecha).toLocaleString() : '');
     }
-    const loc = await pide('partidas_locales_publicas');     // peleas contra la CPU y torneos subidos por los jugadores (si existen)
+    let loc = await pide('partidas_locales_publicas');     // peleas contra la CPU y torneos subidos por los jugadores (si existen)
     if(loc){
+      loc = loc.filter(vigente);
       RECS = RECS.filter(r => r.fuente !== 'servidor_locales');
       loc.forEach(x => RECS.push(clasificar({fuente:'servidor_locales', modo:x.modo, tipo:x.tipo, online:!!x.online, p1:x.p1, p2:x.p2, ganador:x.ganador, fecha:x.fecha, jugador:x.jugador, lado:x.lado})));
       nLoc = loc.length;
@@ -403,7 +408,7 @@ dz.ondrop = e => { e.preventDefault(); dz.classList.remove('hot'); loadFiles(e.d
 async function loadSmash(){
   try {
     const rows = await pide('smash_publicas');
-    if(rows){ SM = SM.filter(r => r.fuente === 'archivo'); rows.forEach(x => SM.push(x)); }
+    if(rows){ SM = SM.filter(r => r.fuente === 'archivo'); rows.filter(vigente).forEach(x => SM.push(x)); }
   } catch(e) { FUENTES.smash = 'Smash: ' + e.message; }
   if(MODE === 'smash') renderSmash();
 }
