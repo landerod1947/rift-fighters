@@ -13,7 +13,7 @@ const MINIMO = 10;            // peleas para darle nivel a un personaje
 /* ---------- datos ---------- */
 const guardado = {};
 const trae = u => guardado[u] || (guardado[u] = fetch(u + '?v=' + V).then(r => { if(!r.ok) throw Error('HTTP ' + r.status); return r.json(); }).catch(e => { delete guardado[u]; throw e; }));
-let P = [], POR = {}, NOM = {}, PEL = null, TOR = null;
+let P = [], POR = Object.create(null), NOM = Object.create(null), PEL = null, TOR = null;
 const quien = n => NOM[String(n).toLowerCase()];
 
 async function personajes(){
@@ -44,13 +44,29 @@ async function peleas(desde = ''){
 }
 async function torneos(){
   await personajes(); if(TOR) return TOR;
-  const T = await trae('torneos.json'); if(TOR) return TOR;
-  T.forEach(t => { t.id = t.f.replace(/\D/g, ''); const f = t.r[t.r.length-1], c = quien(t.c), s = quien(f[3-f[3]]); t.sub = f[3-f[3]]; if(c){ c.tit++; c.fin++; } if(s) s.fin++; });
+  const [T, S] = await Promise.all([trae('torneos.json'), pide('torneos_publicos').catch(() => [])]); if(TOR) return TOR;
+  T.forEach(t => { t.id = t.f.replace(/\D/g, ''); t.j = []; });
+  T.push(...S.map(delServidor).filter(Boolean)); T.sort((a, b) => new Date(b.f) - new Date(a.f));
+  T.forEach(t => { const f = t.r[t.r.length-1], c = quien(t.c), s = quien(f[3-f[3]]); t.sub = f[3-f[3]]; if(c){ c.tit++; c.fin++; } if(s) s.fin++; });
   return TOR = T;
+}
+// torneo subido por un jugador: solo se acepta si la llave esta completa y lleva al campeon
+function delServidor(x){
+  try {
+    const n = +x.lugares, R = x.peleas.map(p => { const o = [+p[0], String(p[1] || ''), String(p[2] || ''), +p[3] === 1 ? 1 : 2]; if(p.length > 5) o.push(+p[4] || 0, +p[5] || 0, String(p[6] || ''), '', +p[8] || 0); return o; });
+    for(let k = n; k > 1; k /= 2){
+      const a = R.filter(p => p[0] === k), b = R.filter(p => p[0] === k / 2); if(a.length !== k / 2) return null;
+      if(k > 2 && !a.every((p, i) => b[i >> 1] && b[i >> 1][1 + i % 2] === p[p[3]])) return null;
+    }
+    const f = R.find(p => p[0] === 2); if(f[f[3]] !== x.campeon) return null;
+    R.sort((a, b) => b[0] - a[0]);
+    const j = (x.jugadores || []).map(z => ({n:String(z.n), j:String(z.j), c:!!z.c}));
+    return {id:String(x.match_id).replace(/[^\w-]/g, ''), f:x.fecha, m:x.modo === 'smash' ? 'Smash' : 'Normal', n, c:x.campeon, r:R, j, online:!!x.online};
+  } catch(_) { return null; }
 }
 async function pide(tabla){
   const c = window.RF_SERVIDOR; if(!c || !c.url || !c.key) return [];
-  const r = await fetch(c.url.replace(/\/$/, '') + '/rest/v1/' + tabla + '?select=*&order=fecha.desc&limit=5000', {headers:{apikey:c.key, Authorization:'Bearer ' + c.key}});
+  const r = await fetch(c.url.replace(/\/$/, '') + '/rest/v1/' + tabla + '?select=*&order=fecha.desc&limit=5000', {headers:{apikey:c.key, Authorization:'Bearer ' + c.key}, signal:AbortSignal.timeout(10000)});
   if(r.status === 404) return []; if(!r.ok) throw Error('HTTP ' + r.status);
   const FUERA = ['Maki Awakening'];        // personajes que ya no estan en el juego
   return (await r.json()).filter(x => ![].concat(x.p1 || [], x.p2 || [], x.jugadores || []).some(z => z && FUERA.some(f => f === z.name || f === z.char || f === z.nombre)));
@@ -228,6 +244,7 @@ function ponArchivos(){
 /* ---------- torneos ---------- */
 const RON = {64:'Treintaidosavos', 32:'Dieciseisavos', 16:'Octavos', 8:'Cuartos', 4:'Semifinal', 2:'Final'};
 const llego = (t, p) => { const r = [...t.r].reverse().find(r => quien(r[1]) === p || quien(r[2]) === p); return !r ? '' : r[0] === 2 ? 'Subcampeón' : 'Llegó a ' + RON[r[0]].toLowerCase(); };
+const tipo = t => { const g = t.j.find(z => z.c); return [t.online ? 'En línea' : '', t.m === 'Smash' ? 'Smash' : '', g ? 'Ganó ' + esc(g.j) : t.j.length ? 'Jugó ' + esc(t.j.map(z => z.j).join(', ')) : 'Solo CPU'].filter(Boolean).join(' · '); };
 const marcador = r => r.length > 4 ? (r[3] === 1 ? r[4] + '–' + r[5] : r[5] + '–' + r[4]) : '';
 async function listaTorneos(){
   await torneos();
@@ -235,32 +252,33 @@ async function listaTorneos(){
   const comb = TOR.flatMap(t => t.r.filter(r => r[8]).map(r => ({t, r}))).sort((a, b) => b.r[8] - a.r[8]).slice(0, 5);
   const cerr = TOR.filter(t => { const f = t.r[t.r.length-1]; return f.length > 4 && Math.abs(f[4] - f[5]) === 1; });
   pinta(`<div class="w"><section class="uno"><h2>Torneos</h2><p class="sub">Torneos completos jugados en Rift Fighters. Abre uno para ver a sus participantes, la llave y el camino del campeón.</p>
-  <div class="fila" style="margin-bottom:16px"><label class="c">Tamaño<select id="ta"><option value="">Todos</option>${[...new Set(TOR.map(t => t.n))].sort((a, b) => b - a).map(n => `<option value="${n}">${n} lugares</option>`).join('')}</select></label><label class="c" style="flex:1;max-width:340px">Buscar participante<input type="search" id="q" placeholder="Ej.: kyo" autocomplete="off"></label></div>
+  <div class="fila" style="margin-bottom:16px"><label class="c">Tamaño<select id="ta"><option value="">Todos</option>${[...new Set(TOR.map(t => t.n))].sort((a, b) => b - a).map(n => `<option value="${n}">${n} lugares</option>`).join('')}</select></label><label class="c">Quién jugó<select id="ti"><option value="">Todos</option><option value="j">Con jugadores</option><option value="o">En línea</option><option value="c">Solo CPU</option></select></label><label class="c" style="flex:1;max-width:340px">Buscar participante<input type="search" id="q" placeholder="Personaje o jugador" autocomplete="off"></label></div>
   <p class="cuenta" id="cu" aria-live="polite"></p><div class="tor" id="tor"></div></section>
   <section class="dos"><div><h2 class="m">Quién tiene más títulos</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Personaje</th><th class="n">Títulos</th><th class="n">Finales</th></tr></thead><tbody>${top.map(p => `<tr><td>${enlace(p.nom)}</td><td class="n">${p.tit}</td><td class="n">${p.fin}</td></tr>`).join('')}</tbody></table></div></div>
   <div><h2 class="m">Récords</h2><div class="pan" style="margin-top:12px"><h3>Combos más largos</h3>${comb.map(x => `<a class="riv" href="#t-${x.t.id}">${retrato(quien(x.r[x.r[3]]))}<b>${esc(x.r[x.r[3]])}</b><span>${x.r[8]} golpes</span></a>`).join('')}</div>
-  ${cerr.length ? `<div class="pan"><h3>Finales más cerradas</h3>${cerr.slice(0, 5).map(t => `<a class="riv" href="#t-${t.id}">${retrato(quien(t.c))}<b>${esc(t.c)}</b><span>${marcador(t.r[t.r.length-1])}</span></a>`).join('')}</div>` : ''}<p class="sub" style="font-size:14px">Solo se guardó el detalle de semifinales y finales.</p></div></section></div>`, 'Torneos');
-  const ver = () => { const q = llano($('#q').value).trim(), n = +$('#ta').value;
-    const L = TOR.filter(t => (!n || t.n === n) && (!q || t.r.some(r => llano(r[1]).includes(q) || llano(r[2]).includes(q))));
+  ${cerr.length ? `<div class="pan"><h3>Finales más cerradas</h3>${cerr.slice(0, 5).map(t => `<a class="riv" href="#t-${t.id}">${retrato(quien(t.c))}<b>${esc(t.c)}</b><span>${marcador(t.r[t.r.length-1])}</span></a>`).join('')}</div>` : ''}<p class="sub" style="font-size:14px">De los torneos más antiguos solo se guardó el detalle de semifinales y finales.</p></div></section></div>`, 'Torneos');
+  const ver = () => { const q = llano($('#q').value).trim(), n = +$('#ta').value, k = $('#ti').value;
+    const L = TOR.filter(t => (!n || t.n === n) && (!k || (k === 'j' ? t.j.length : k === 'o' ? t.online : !t.j.length)) && (!q || t.j.some(z => llano(z.j).includes(q)) || t.r.some(r => llano(r[1]).includes(q) || llano(r[2]).includes(q))));
     $('#cu').textContent = plural(L.length, 'torneo', 'torneos');
-    $('#tor').innerHTML = L.map(t => `<a class="tc" href="#t-${t.id}">${retrato(quien(t.c), '')}<span><small>${fecha(t.f)}, ${hora(t.f)}</small><b>${esc(t.c)}</b><small>Campeón de ${t.n} · final contra ${esc(t.sub)}</small></span></a>`).join('') || '<p>Ningún torneo coincide.</p>'; };
-  $('#q').oninput = $('#ta').onchange = ver; ver();
+    $('#tor').innerHTML = L.map(t => `<a class="tc" href="#t-${t.id}">${retrato(quien(t.c), '')}<span><small>${fecha(t.f)}, ${hora(t.f)}</small><b>${esc(t.c)}</b><small>Campeón de ${t.n} · final contra ${esc(t.sub)}</small><small>${tipo(t)}</small></span></a>`).join('') || '<p>Ningún torneo coincide.</p>'; };
+  $('#q').oninput = $('#ta').onchange = $('#ti').onchange = ver; ver();
 }
 async function torneo(id){
   await torneos(); const t = TOR.find(x => x.id === id); if(!t) return listaTorneos();
   const K = [64, 32, 16, 8, 4, 2].filter(k => t.r.some(r => r[0] === k)), p = quien(t.c), fin = t.r[t.r.length-1];
   // de la final hacia atras: la pelea j sale de las peleas 2j y 2j+1 de la ronda anterior
   const camino = []; let j = 0; [...K].reverse().forEach(k => { const r = t.r.filter(r => r[0] === k)[j]; camino.unshift(r); j = j * 2 + r[3] - 1; });
-  const cel = (r, s) => { const n = r[s], q = quien(n), g = r[3] === s; return `<a class="${g ? 'g' : ''}" data-n="${esc(n)}" title="${esc(n)}" href="${q ? '#p-' + q.id : '#t-' + id}">${retrato(q)}<span>${esc(n)}</span>${r.length > 4 ? `<b>${r[3+s]}</b>` : ''}${g ? '<i style="font-style:normal" aria-label="ganó">✓</i>' : ''}</a>`; };
-  const ini = t.r.filter(r => r[0] === K[0]).flatMap(r => [r[1], r[2]]);
+  const cel = (r, s) => { const n = r[s]; if(!n) return '<a><span class="mini"></span><span>Pase libre</span></a>'; const q = quien(n), g = r[3] === s; return `<a class="${g ? 'g' : ''}" data-n="${esc(n)}" title="${esc(n)}" href="${q ? '#p-' + q.id : '#t-' + id}">${retrato(q)}<span>${esc(n)}</span>${r.length > 4 ? `<b>${r[3+s]}</b>` : ''}${g ? '<i style="font-style:normal" aria-label="ganó">✓</i>' : ''}</a>`; };
+  const ini = t.r.filter(r => r[0] === K[0]).flatMap(r => [r[1], r[2]]).filter(Boolean);
   const verR = K[K.length > 3 ? K.length - 3 : 0];
   pinta(`<div class="w"><a class="volver" href="#torneos">← Torneos</a>
-  <div class="fic"><div class="r">${retrato(p, '')}</div><div><small style="color:var(--mu)">Torneo del ${fecha(t.f)}, ${hora(t.f)}</small><h1>${p ? `<a href="#p-${p.id}" style="color:inherit;text-decoration:none">${esc(t.c)}</a>` : esc(t.c)}</h1><p style="margin:4px 0 0" class="gan">Campeón</p>
-    <div class="d"><div><b>${t.n}</b><span>lugares</span></div><div><b>${t.r.length}</b><span>peleas</span></div><div><b style="font-size:20px">${esc(t.sub)}</b><span>subcampeón${fin.length > 4 ? ', final ' + marcador(fin) : ''}</span></div></div></div></div>
-  <section><h2 class="m">Camino del campeón</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Ronda</th><th>Le ganó a</th><th>Rondas</th></tr></thead><tbody>${camino.map(r => `<tr><td>${RON[r[0]]}</td><td>${enlace(r[3-r[3]])}</td><td>${marcador(r)}</td></tr>`).join('')}</tbody></table></div></section>
+  <div class="fic"><div class="r">${retrato(p, '')}</div><div><small style="color:var(--mu)">Torneo del ${fecha(t.f)}, ${hora(t.f)}</small><h1>${p ? `<a href="#p-${p.id}" style="color:inherit;text-decoration:none">${esc(t.c)}</a>` : esc(t.c)}</h1><p style="margin:4px 0 0"><b class="gan">Campeón</b> · ${tipo(t)}</p>
+    <div class="d"><div><b>${t.n}</b><span>lugares</span></div><div><b>${t.r.filter(r => r[1] && r[2]).length}</b><span>peleas</span></div><div><b style="font-size:20px">${esc(t.sub)}</b><span>subcampeón${fin.length > 4 ? ', final ' + marcador(fin) : ''}</span></div></div></div></div>
+  <section><h2 class="m">Camino del campeón</h2><div class="scroll" style="margin-top:12px"><table><thead><tr><th>Ronda</th><th>Le ganó a</th><th>Rondas</th></tr></thead><tbody>${camino.map(r => `<tr><td>${RON[r[0]]}</td><td>${r[3-r[3]] ? enlace(r[3-r[3]]) : 'Pase libre'}</td><td>${marcador(r)}</td></tr>`).join('')}</tbody></table></div></section>
   <section><h2 class="m">Llave</h2><p class="sub no-cel" style="margin-bottom:8px">Pasa el cursor sobre un personaje para seguir su recorrido.</p>
   <div class="solo-cel"><div class="tabs" id="rs">${K.map(k => `<button class="b s" data-k="${k}" aria-pressed="${k === verR}">${RON[k]}</button>`).join('')}</div></div>
   <div class="ll" id="ll">${K.map(k => `<div data-k="${k}" class="${k === verR ? 'ver' : ''}"><h4>${RON[k]}</h4><section>${t.r.filter(r => r[0] === k).map(r => `<div class="pe">${cel(r, 1)}${cel(r, 2)}</div>`).join('')}</section></div>`).join('')}</div></section>
+  ${t.j.length ? `<section><h2 class="m">Jugadores</h2><div class="part">${t.j.map(z => { const q = quien(z.n); return `<a class="riv" ${q ? `href="#p-${q.id}"` : ''}>${retrato(q)}<b>${esc(z.j)}</b><span>${esc(z.n)}${z.c ? ' · campeón' : ''}</span></a>`; }).join('')}</div></section>` : ''}
   <section><h2 class="m">Participantes</h2><div class="part">${orden(ini).map(n => { const q = quien(n); return `<a class="riv" ${q ? `href="#p-${q.id}"` : ''}>${retrato(q)}<b>${esc(n)}</b></a>`; }).join('')}</div></section></div>`, 'Torneo: ' + t.c);
   $$('#rs button').forEach(b => b.onclick = () => { $$('#rs button').forEach(x => x.setAttribute('aria-pressed', x === b)); $$('#ll>div').forEach(d => d.classList.toggle('ver', d.dataset.k === b.dataset.k)); });
   const L = $('#ll'), marca = e => { const a = e.type !== 'mouseleave' && e.target.closest('a[data-n]'); $$('a[data-n]', L).forEach(x => x.classList.toggle('sel', !!a && x.dataset.n === a.dataset.n)); };
