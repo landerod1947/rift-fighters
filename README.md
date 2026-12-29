@@ -4,12 +4,16 @@ Juego de peleas gratuito hecho por fans, basado en Ikemen GO (con rollback). Cie
 
 ## Cómo jugar
 
-1. Descarga el lanzador: [LanzadorRF.zip](https://github.com/landerod1947/rift-fighters/releases/download/v8/LanzadorRF.zip)
-2. Extráelo en una carpeta con **45 GB libres** (Windows abre el .zip solo).
-3. Abre `RiftFighters.exe` y presiona **INSTALAR**. La primera descarga es de unos 43 GB.
+1. Descarga el lanzador (siempre la versión más nueva): **[RiftFighters.exe](https://github.com/landerod1947/rift-fighters/releases/latest/download/RiftFighters.exe)**
+2. Ponlo en una carpeta vacía con **65 GB libres**.
+3. Ábrelo y presiona **INSTALAR**. La primera descarga es de unos 48 GB.
 4. Cuando termine, presiona **JUGAR**. Las próximas versiones se actualizan solas desde el mismo lanzador.
 
 Solo funciona en Windows.
+
+**Página del juego** (personajes, torneos y novedades): https://landerod1947.github.io/rift-fighters/web/
+
+> Los enlaces de versiones anteriores ya no sirven para instalar. Usa siempre el de arriba.
 
 ## Comunidad
 

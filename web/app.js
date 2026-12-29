@@ -20,7 +20,7 @@ async function personajes(){
   if(P.length) return P;
   const d = await trae('personajes.json'), re = new RegExp('^(.+)\\s+(' + VERS.join('|') + ')\\s+Mode$', 'i');
   P = d.map((a, k) => { const m = a[1].match(re);
-    return {k, id:a[0], nom:a[1], base:m ? m[1] : a[1], cl:m ? m[2] : '', serie:a[2], ret:a[3] & 1, pie:a[3] & 2, mov:a[4], w:0, n:0, vs:{}, tit:0, fin:0, pun:50, niv:'', bus:llano(a[1] + ' ' + a[2])}; });
+    return {k, id:a[0], nom:a[1], base:m ? m[1] : a[1], cl:m ? m[2] : '', serie:a[2], ret:a[3] & 1, pie:a[3] & 2, mov:a[4], fo:a[6] || 0, w:0, n:0, vs:{}, tit:0, fin:0, pun:50, niv:'', bus:llano(a[1] + ' ' + a[2])}; });
   P.forEach(p => { POR[p.id] = p; NOM[p.nom.toLowerCase()] = p; });
   if(!NOM.link) NOM.link = NOM['link classic mode'];      // asi se llamaba cuando jugo esos torneos
   return P;
@@ -75,8 +75,8 @@ async function pide(tabla){
 /* ---------- piezas ---------- */
 const retrato = (p, cl = 'mini') => p && p.ret ? `<img class="${cl}" src="retratos/${p.id}.webp" alt="" loading="lazy" decoding="async">` : `<span class="${cl}"></span>`;
 const clase = p => p.cl ? `<span class="cl ${p.cl}">${esc(p.cl)}</span>` : '';
-const tarjeta = p => `<a class="pj" href="#p-${p.id}"><i>${retrato(p, '')}</i><div><b>${esc(p.base)}</b>${clase(p)}<small>${esc(p.serie)}</small></div></a>`;
-const enlace = n => { const p = quien(n); return p ? `<a class="q" href="#p-${p.id}">${retrato(p)}<span>${esc(n)}</span></a>` : esc(n); };
+const tarjeta = p => `<a class="pj" href="#p-${p.id}"><i>${retrato(p, '')}</i><div><b>${esc(p.base)}</b>${clase(p)}<small>${esc(p.serie)}${p.fo ? ' · ' + plural(p.fo, 'forma', 'formas') : ''}</small></div></a>`;
+const enlace = (n, ver = n) => { const p = quien(n); return p ? `<a class="q" href="#p-${p.id}">${retrato(p)}<span>${esc(ver)}</span></a>` : esc(ver); };
 const fecha = f => { const d = new Date(f); return isNaN(d) ? '' : d.toLocaleDateString('es-MX', {day:'numeric', month:'long', year:'numeric'}); };
 const hora = f => new Date(f).toLocaleTimeString('es-MX', {hour:'numeric', minute:'2-digit'});
 const orden = L => [...L].sort((a, b) => a.localeCompare(b));
@@ -84,7 +84,7 @@ const series = () => orden(new Set(P.map(p => p.serie)));
 const clases = () => [...new Set(P.map(p => p.cl).filter(Boolean))].sort((a, b) => VERS.indexOf(a) - VERS.indexOf(b));
 const selClase = () => `<label class="c">Clase<select id="cl"><option value="">Todas</option>${clases().map(c => `<option>${esc(c)}</option>`).join('')}<option value="-">Versión única</option></select></label>`;
 const selSerie = () => `<label class="c">Serie<select id="se"><option value="">Todas</option>${series().map(c => `<option>${esc(c)}</option>`).join('')}</select></label>`;
-const pasa = (p, f) => (!f.cl || (f.cl === '-' ? !p.cl : p.cl === f.cl)) && (!f.se || p.serie === f.se) && palabras(f.q).every(x => p.bus.includes(x));
+const pasa = (p, f) => (!f.fo || p.fo) && (!f.cl || (f.cl === '-' ? !p.cl : p.cl === f.cl)) && (!f.se || p.serie === f.se) && palabras(f.q).every(x => p.bus.includes(x));
 const FLE = {U:'↑', D:'↓', F:'→', B:'←', UF:'↗', UB:'↖', DF:'↘', DB:'↙', XFF:'→→', XBB:'←←'};
 function teclas(s){
   return s.replace(/\^([ABCXYZS])|_(XFF|XBB|AIR|[UD][FB]|[UDFB])(?![a-z])|~([UD][FB]|[UDFB]|[A-Z])|_(\+|-)|_([A-Z])|([^_^~]+)|./g, (m, bt, fl, man, u, bt2, txt) => {
@@ -97,6 +97,11 @@ function teclas(s){
     return '';
   });
 }
+// en los textos, A B C X Y Z S sueltas son botones (misma regla que el juego)
+const conBotones = s => esc(s).replace(/(^|[^\p{L}\d'^_;&#-])([ABCXYZS])(?![\p{L}\d'_])/gu, (m, a, b, i, t) => {
+  const an = t.slice(0, i) + a, de = t.slice(i + m.length);
+  return (b === 'A' && /^ [a-zá-ú]/i.test(de) && /(^|[.:!?])\s*$/.test(an)) || /Arma $/.test(an) ? m : `${a}<i class="t ${b} en">${b}</i>`;
+});
 function pinta(h, tit){ main.innerHTML = h; document.title = (tit ? tit + ' · ' : '') + 'Rift Fighters'; }
 const falla = e => `<div class="av"><b>No se pudo cargar.</b> Revisa tu conexión y vuelve a intentar. <small>(${esc(e.message || e)})</small><br><button class="b s" style="margin-top:8px" onclick="ruta()">Reintentar</button></div>`;
 const azar = (a, n) => { a = [...a]; const r = []; while(r.length < n && a.length) r.push(a.splice(Math.random() * a.length | 0, 1)[0]); return r; };
@@ -108,7 +113,7 @@ async function inicio(){
   pinta(`<div class="hero"><div class="w"><h1>Todos los mundos, una sola pelea</h1>
     <p>Rift Fighters es un juego de peleas gratis para PC, hecho por fans. Busca a tu personaje, mira sus combos y descárgalo.</p>
     <div class="fila"><a class="b p" href="${BAJAR}">Descargar para Windows</a><a class="b" href="#personajes">Buscar personaje</a></div>
-    <div class="peso"><span id="ult"></span>Descarga completa: unos 47 GB. Instalado ocupa unos 63 GB.</div></div></div>
+    <div class="peso"><span id="ult"></span>Descarga completa: unos 48 GB. Instalado ocupa unos 64 GB.</div></div></div>
   <div class="w"><div class="nums"><div><b>${mil(P.length)}</b><span>personajes y versiones</span></div><div><b>${mil(P.reduce((s, p) => s + p.mov, 0))}</b><span>movimientos explicados</span></div><div><b>${mil(series().length)}</b><span>series y grupos</span></div><div><b>${TOR.length}</b><span>torneos con su llave</span></div></div>
   <section><div class="cab"><div><h2>¿Los conoces?</h2><p class="sub" style="margin-bottom:0">Seis al azar. Toca uno para ver sus combos y datos curiosos.</p></div><button class="b s" id="otros">Mostrar otros</button></div><div class="rej" id="azar" style="margin-top:18px"></div></section>
   <section><h2>Así se juega</h2><p class="sub">Capturas del juego.</p><div class="gal">${G.map(g => `<figure><img src="img/${g[0]}.webp" alt="Captura del juego: ${g[1]}" width="960" height="540" loading="lazy"><figcaption>${g[1]}<span>${g[2]}</span></figcaption></figure>`).join('')}</div></section>
@@ -120,13 +125,13 @@ async function inicio(){
 }
 
 /* ---------- personajes ---------- */
-const CAT = {q:'', cl:'', se:'', n:48, y:0};
+const CAT = {q:'', cl:'', se:'', fo:'', n:48, y:0};
 async function catalogo(){
   await personajes();
   pinta(`<div class="w"><section class="uno"><h2>Personajes</h2><p class="sub" style="margin-bottom:0">Busca por nombre o serie y abre su ficha: combos, datos curiosos y contra quién gana o pierde.</p>
-  <div class="filtros"><label class="c">Buscar<input type="search" id="q" placeholder="Ej.: goku, kof, bleach" autocomplete="off"></label>${selClase()}${selSerie()}<button class="b" id="azar">Al azar</button></div>
+  <div class="filtros"><label class="c">Buscar<input type="search" id="q" placeholder="Ej.: goku, kof, bleach" autocomplete="off"></label>${selClase()}${selSerie()}<label class="c">Transformaciones<select id="fo"><option value="">Todos</option><option value="1">Que pueden empezar transformados</option></select></label><button class="b" id="azar">Al azar</button></div>
   <p class="cuenta" id="cu" aria-live="polite"></p><div class="rej" id="rej"></div><div class="mas"><button class="b" id="mas">Mostrar más</button></div></section></div>`, 'Personajes');
-  $('#q').value = CAT.q; $('#cl').value = CAT.cl; $('#se').value = CAT.se;
+  $('#q').value = CAT.q; $('#cl').value = CAT.cl; $('#se').value = CAT.se; $('#fo').value = CAT.fo;
   let L = []; const boton = () => { $('#mas').style.display = L.length <= CAT.n ? 'none' : ''; };
   const ver = () => {
     const w = palabras(CAT.q); L = P.filter(p => pasa(p, CAT));
@@ -134,8 +139,8 @@ async function catalogo(){
     $('#cu').textContent = plural(L.length, 'personaje', 'personajes');
     $('#rej').innerHTML = L.length ? L.slice(0, CAT.n).map(tarjeta).join('') : '<p>Nadie coincide. Prueba con otra palabra o quita los filtros.</p>'; boton();
   };
-  const cambia = () => { Object.assign(CAT, {q:$('#q').value, cl:$('#cl').value, se:$('#se').value, n:48}); ver(); };
-  $('#q').oninput = $('#cl').onchange = $('#se').onchange = cambia;
+  const cambia = () => { Object.assign(CAT, {q:$('#q').value, cl:$('#cl').value, se:$('#se').value, fo:$('#fo').value, n:48}); ver(); };
+  $('#q').oninput = $('#cl').onchange = $('#se').onchange = $('#fo').onchange = cambia;
   $('#mas').onclick = () => { const a = CAT.n; CAT.n += 48; $('#rej').insertAdjacentHTML('beforeend', L.slice(a, CAT.n).map(tarjeta).join('')); boton(); };
   $('#azar').onclick = () => { if(L.length) location.hash = 'p-' + azar(L, 1)[0].id; };
   ver(); return CAT.y;
@@ -156,23 +161,28 @@ async function ficha(id){
   <div class="fic"><div class="r">${retrato(p, '')}</div><div><h1>${esc(p.base)}</h1><p style="margin:8px 0 0">${clase(p)} <a href="#personajes" id="mserie">${esc(p.serie)}</a></p>
     <div class="d"><div><b>${p.n ? p.w + ' de ' + p.n : 'Sin peleas'}</b><span>ganadas entre CPU</span></div>${p.niv ? `<div><b>${p.niv}</b><span>nivel, lugar ${p.lug}</span></div>` : p.n ? '<div><b>?</b><span>pocas peleas para darle nivel</span></div>' : ''}${p.tit ? `<div><b>${p.tit}</b><span>${p.tit === 1 ? 'torneo ganado' : 'torneos ganados'}</span></div>` : ''}</div>
     <div class="fila"><button class="b s" id="cop">Copiar enlace</button>${p.pie ? `<img class="pie" src="pie/${p.id}.webp" alt="">` : ''}</div></div></div>
+  ${f.f && f.f.length ? `<div class="pan"><h2 class="m">Puede empezar transformado</h2><p class="sub" style="margin:6px 0 12px;font-size:14px">Al elegirlo, escoge la forma junto al color. Así cambia contra la versión normal:</p>
+    <div class="fms">${f.f.map((x, i) => `<div class="fm">${x[1] ? `<img src="formas/${x[1]}.webp" alt="" loading="lazy">` : '<span></span>'}<div><b>${esc(x[0])}</b>${x[3].map(t => `<p>${conBotones(t)}</p>`).join('')}${x[2].length ? `<button class="b s" data-fm="${i}">Ver sus ataques</button>` : ''}</div></div>`).join('')}</div></div>` : ''}
   <div class="dos"><div><div class="pan"><h2 class="m">Movimientos</h2><p class="sub" style="margin:6px 0 4px;font-size:14px">Mirando a la derecha: → es hacia el rival. Las letras son los botones del juego; en la pausa los ves con los de tu control.</p>
-    ${f.c.length ? f.c.map((s, i) => `<details class="g" ${i < 3 || f.c.length < 6 ? 'open' : ''}><summary>${esc(s[0] || 'Movimientos')}<span>${s[1].length}</span></summary>${s[1].map(m => `<div class="mv"><span>${esc(m[0])}</span>${m[1] ? `<span class="k">${teclas(m[1])}</span>` : ''}</div>`).join('')}</details>`).join('') : '<p class="sub">Todavía no tiene lista de movimientos.</p>'}</div></div>
-  <div>${f.d.length ? `<div class="pan"><h3>Datos curiosos</h3><ul class="dat">${f.d.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+    ${f.c.length ? f.c.map((s, i) => `<details class="g" data-t="${esc(s[0])}" ${i < 3 || f.c.length < 6 ? 'open' : ''}><summary>${esc(s[0] || 'Movimientos')}<span>${s[1].length}</span></summary>${s[1].map(m => `<div class="mv"><span>${esc(m[0])}</span>${m[1] ? `<span class="k">${teclas(m[1])}</span>` : ''}</div>`).join('')}</details>`).join('') : '<p class="sub">Todavía no tiene lista de movimientos.</p>'}</div></div>
+  <div>${f.d.length ? `<div class="pan"><h3>Datos curiosos</h3><ul class="dat">${f.d.map(x => `<li>${conBotones(x)}</li>`).join('')}</ul></div>` : ''}
     <div class="pan"><h3>Le ganó a</h3>${lis(gana)}</div><div class="pan"><h3>Perdió contra</h3>${lis(pierde)}<p class="sub" style="font-size:14px;margin-bottom:0">Son peleas de CPU contra CPU y casi todos los cruces son de una sola: tómalos como pista, no como regla.</p></div>
     ${mis.length ? `<div class="pan"><h3>Sus torneos</h3>${mis.map(t => `<a class="riv" href="#t-${t.id}"><b>${fecha(t.f)}</b><span>${quien(t.c) === p ? 'Campeón' : llego(t, p)}</span></a>`).join('')}</div>` : ''}</div></div>
   ${otras.length ? `<section><h2 class="m">Otras versiones y parecidos</h2><div class="rej" style="margin-top:14px">${otras.map(tarjeta).join('')}</div></section>` : ''}</div>`, p.nom);
   $('#cop').onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(location.href); b.textContent = 'Enlace copiado'; } catch(_) { b.textContent = 'Copia la dirección del navegador'; } };
-  $('#mserie').onclick = () => { Object.assign(CAT, {q:'', cl:'', se:p.serie, n:48, y:0}); };
+  $$('[data-fm]').forEach(b => b.onclick = () => {
+    const D = $$('details.g').filter(d => f.f[b.dataset.fm][2].includes(d.dataset.t)); D.forEach(d => { d.open = true; }); if(D.length) D[D.length - 1].scrollIntoView({block:'center'});
+  });
+  $('#mserie').onclick = () => { Object.assign(CAT, {q:'', cl:'', se:p.serie, fo:'', n:48, y:0}); };
 }
 
 /* ---------- rendimiento ---------- */
 const REN = {v:'cpu', q:'', cl:'', se:'', de:'', o:'pun', dir:-1, n:50, modo:'niveles'};
 async function rendimiento(){
-  const T = [['cpu','CPU contra CPU'], ['jug','Jugadores en línea'], ['smash','Modo Smash']], v = REN.v;
+  const T = [['cpu','CPU contra CPU'], ['local','En la misma PC'], ['jug','En línea'], ['smash','Modo Smash']], v = REN.v;
   pinta(`<div class="w"><section class="uno"><h2>Rendimiento</h2><p class="sub" style="margin-bottom:0">Cómo le va a cada personaje, según de dónde salen las peleas.</p><div class="tabs">${T.map(t => `<button class="b" data-v="${t[0]}" aria-pressed="${v === t[0]}">${t[1]}</button>`).join('')}</div><div id="ren"><p class="sub">Cargando…</p></div></section></div>`, 'Rendimiento');
   $$('.tabs button').forEach(b => b.onclick = () => { REN.v = b.dataset.v; history.replaceState(null, '', '#rendimiento' + (REN.v === 'cpu' ? '' : '-' + REN.v)); rendimiento(); });
-  try { await ({cpu:renCpu, jug:renJug, smash:renSmash})[v](); } catch(e) { if(caja(v)) $('#ren').innerHTML = falla(e); }
+  try { await ({cpu:renCpu, jug:() => renJug('jug'), local:() => renJug('local'), smash:renSmash})[v](); } catch(e) { if(caja(v)) $('#ren').innerHTML = falla(e); }
 }
 const caja = v => REN.v === v && $('#ren');       // null si ya se cambio de pestana o de seccion
 async function renCpu(){
@@ -208,16 +218,18 @@ async function renCpu(){
   ver();
 }
 const MIAS = {n:[], s:[]};         // partidas que el visitante abre desde su propio archivo
-const nombres = a => (a || []).map(z => z.name || z.char).join(', ');
-async function renJug(){
-  await personajes(); const [on, lo] = await Promise.all([pide('partidas_publicas'), pide('partidas_locales_publicas')]), c = caja('jug'); if(!c) return;
-  const R = on.map(x => ({...x, online:true})).concat(lo.filter(x => x.tipo !== 'cvc'), MIAS.n).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))), d = {};
-  R.forEach(r => [1, 2].forEach(s => (r['p' + s] || []).forEach(z => { const n = z.name || z.char, o = d[n] = d[n] || {n, w:0, t:0}; o.t++; if(r.ganador === s) o.w++; })));
+const nombres = a => (a || []).map(z => (z.name || z.char) + (z.forma ? ' (' + z.forma + ')' : '')).join(', ');
+const deQuien = x => x.online ? 'linea' : x.tipo || (x.ia1 && x.ia2 ? 'cvc' : x.ia1 || x.ia2 ? 'jvc' : 'jvj');
+async function renJug(v){
+  const loc = v === 'local';
+  await personajes(); const de = await pide(loc ? 'partidas_locales_publicas' : 'partidas_publicas'), c = caja(v); if(!c) return;
+  const R = (loc ? de : de.map(x => ({...x, online:true}))).concat(MIAS.n).filter(x => loc ? ['jvj', 'jvc'].includes(deQuien(x)) : x.online).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))), d = {};
+  R.forEach(r => [1, 2].forEach(s => (r['p' + s] || []).forEach(z => { const nb = z.name || z.char, n = nb + (z.forma ? ' (' + z.forma + ')' : ''), o = d[n] = d[n] || {n, nb, w:0, t:0}; o.t++; if(r.ganador === s) o.w++; })));
   const L = Object.values(d).sort((a, b) => b.t - a.t || b.w - a.w);
   const lado = (r, s) => `<div class="${r.ganador === s ? 'gan' : ''}">${esc(nombres(r['p' + s]))}${r.ganador === s ? ' ✓' : ''}${r['jugador' + s] ? `<br><small>${esc(r['jugador' + s])}</small>` : ''}</div>`;
-  c.innerHTML = `<p class="sub" style="margin-top:0">Peleas de gente real, en línea. Por ahora hay ${plural(on.length, 'registrada', 'registradas')}, así que se muestran una por una, sin porcentajes que engañen. Se suben solas al jugar.</p>
-  ${R.length ? R.slice(0, 40).map(r => `<div class="mt">${lado(r, 1)}<small>${r.online ? 'En línea · ' : ''}${fecha(r.fecha)}</small>${lado(r, 2)}</div>`).join('') : '<p>Todavía no hay peleas.</p>'}
-  ${L.length ? `<h3 style="margin:26px 0 10px">Personajes usados</h3><div class="scroll"><table><thead><tr><th>Personaje</th><th class="n">Ganó</th><th class="n">Peleas</th></tr></thead><tbody>${L.slice(0, 60).map(o => `<tr><td>${enlace(o.n)}</td><td class="n">${o.w}</td><td class="n">${o.t}</td></tr>`).join('')}</tbody></table></div>` : ''}${misPartidas}`;
+  c.innerHTML = `<p class="sub" style="margin-top:0">${loc ? 'Dos personas en la misma computadora, o una persona contra la CPU.' : 'Peleas de gente real, en línea.'} Hay ${plural(R.length, 'registrada', 'registradas')}. Se suben solas al jugar${loc ? ', si dejas activado «Compartir mis partidas» en el lanzador' : ''}.</p>
+  ${R.length ? R.slice(0, 40).map(r => `<div class="mt">${lado(r, 1)}<small>${loc ? (deQuien(r) === 'jvj' ? 'Jugador contra jugador' : 'Jugador contra CPU') + (r.jugador ? '<br>PC de ' + esc(r.jugador) : '') + '<br>' : ''}${fecha(r.fecha)}</small>${lado(r, 2)}</div>`).join('') : `<p>${loc ? 'Todavía nadie ha subido peleas de este tipo.' : 'Todavía no hay peleas.'}</p>`}
+  ${L.length ? `<h3 style="margin:26px 0 10px">Personajes usados</h3><div class="scroll"><table><thead><tr><th>Personaje</th><th class="n">Ganó</th><th class="n">Peleas</th></tr></thead><tbody>${L.slice(0, 60).map(o => `<tr><td>${enlace(o.nb, o.n)}</td><td class="n">${o.w}</td><td class="n">${o.t}</td></tr>`).join('')}</tbody></table></div>` : ''}${misPartidas}`;
   ponArchivos();
 }
 async function renSmash(){
@@ -236,7 +248,7 @@ function ponArchivos(){
     for(const f of e.target.files) for(const l of (await f.text()).split(/\r?\n/)){ try { const r = JSON.parse(l); if(Array.isArray(r.jugadores) && r.formato) s.push(r); else if(Array.isArray(r.p1) && Array.isArray(r.p2)) n.push(r); } catch(_) {} }
     if(!n.length && !s.length){ $('#arm').textContent = 'Ese archivo no tiene partidas del juego.'; return; }
     if(n.length) MIAS.n = n; if(s.length) MIAS.s = s;
-    if(REN.v === 'jug' && !n.length) REN.v = 'smash'; else if(REN.v === 'smash' && !s.length) REN.v = 'jug';
+    if(REN.v !== 'smash' && !n.length) REN.v = 'smash'; else if(n.length && REN.v !== 'jug') REN.v = n.some(x => x.online) && !n.some(x => !x.online && deQuien(x) !== 'cvc') ? 'jug' : s.length && REN.v === 'smash' ? 'smash' : 'local';
     rendimiento();
   };
 }
@@ -308,7 +320,7 @@ function notas(md){
 }
 async function novedades(){
   pinta(`<div class="w"><section class="uno"><div class="cab"><h2>Novedades</h2><a class="b p s" href="${BAJAR}">Descargar la última</a></div><div id="nv" style="margin-top:18px"><p class="sub">Cargando…</p></div></section></div>`, 'Novedades');
-  try { const v = await versiones(), c = $('#nv'); if(c) c.innerHTML = v.map((x, i) => `<details class="pan nota" ${i < 2 ? 'open' : ''}><summary><b>${esc(x.tag_name)}</b> <span>${fecha(x.published_at)}</span></summary>${notas(x.body)}</details>`).join(''); }
+  try { const v = await versiones(), c = $('#nv'); if(c) c.innerHTML = v.map((x, i) => `<details class="pan nota" ${i < 2 ? 'open' : ''}><summary><b>${esc(x.tag_name)}</b> <span>${fecha(x.published_at)}</span></summary>${notas((x.body || '').replace(/^> ## [\s\S]*?\n---\s*/, ''))}</details>`).join(''); }
   catch(e) { const c = $('#nv'); if(c) c.innerHTML = `<div class="av"><b>No se pudieron cargar las notas.</b> Míralas en <a href="https://github.com/${REPO}/releases">GitHub</a>.</div>`; }
 }
 
@@ -320,7 +332,7 @@ async function ruta(){
   let h = ''; try { h = decodeURIComponent(location.hash.slice(1)); } catch(_) {} h = h || 'inicio';
   // direcciones de la pagina anterior
   if(/^normal/.test(h)) h = /-jv/.test(h) ? 'rendimiento-jug' : 'rendimiento'; else if(/^smash/.test(h)) h = 'rendimiento-smash'; else if(/^torneo(-|$)/.test(h)) h = 'torneos';
-  const m = h.match(/^rendimiento(?:-(jug|smash))?$/); if(m) REN.v = m[1] || 'cpu';
+  const m = h.match(/^rendimiento(?:-(local|jug|smash))?$/); if(m) REN.v = m[1] || 'cpu';
   const sec = h.startsWith('p-') ? 'personajes' : h.startsWith('t-') ? 'torneos' : m ? 'rendimiento' : h;
   $$('nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   let y = 0; antes = '';
