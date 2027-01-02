@@ -14,7 +14,7 @@ const MINIMO = 10;            // peleas para darle nivel a un personaje
 const guardado = {};
 const trae = u => guardado[u] || (guardado[u] = fetch(u + '?v=' + V).then(r => { if(!r.ok) throw Error('HTTP ' + r.status); return r.json(); }).catch(e => { delete guardado[u]; throw e; }));
 let P = [], POR = Object.create(null), NOM = Object.create(null), PEL = null, TOR = null;
-const quien = n => NOM[String(n).toLowerCase()];
+const quien = n => { n = String(n).toLowerCase(); return NOM[n] || NOM[n.replace(/ v(\d)$/, ' $1')] || NOM[n.replace(/ \(akof\)$/, '')]; };   // los nombres con V2 son de antes de la v51
 
 async function personajes(){
   if(P.length) return P;
@@ -113,11 +113,11 @@ async function inicio(){
   pinta(`<div class="hero"><div class="w"><h1>Todos los mundos, una sola pelea</h1>
     <p>Rift Fighters es un juego de peleas gratis para PC, hecho por fans. Busca a tu personaje, mira sus combos y descárgalo.</p>
     <div class="fila"><a class="b p" href="${BAJAR}">Descargar para Windows</a><a class="b" href="#personajes">Buscar personaje</a></div>
-    <div class="peso"><span id="ult"></span>Descarga completa: unos 48 GB. Instalado ocupa unos 64 GB.</div></div></div>
+    <div class="peso"><span id="ult"></span>Descarga completa: unos 49 GB. Instalado ocupa unos 66 GB.</div></div></div>
   <div class="w"><div class="nums"><div><b>${mil(P.length)}</b><span>personajes y versiones</span></div><div><b>${mil(P.reduce((s, p) => s + p.mov, 0))}</b><span>movimientos explicados</span></div><div><b>${mil(series().length)}</b><span>series y grupos</span></div><div><b>${TOR.length}</b><span>torneos con su llave</span></div></div>
   <section><div class="cab"><div><h2>¿Los conoces?</h2><p class="sub" style="margin-bottom:0">Seis al azar. Toca uno para ver sus combos y datos curiosos.</p></div><button class="b s" id="otros">Mostrar otros</button></div><div class="rej" id="azar" style="margin-top:18px"></div></section>
   <section><h2>Así se juega</h2><p class="sub">Capturas del juego.</p><div class="gal">${G.map(g => `<figure><img src="img/${g[0]}.webp" alt="Captura del juego: ${g[1]}" width="960" height="540" loading="lazy"><figcaption>${g[1]}<span>${g[2]}</span></figcaption></figure>`).join('')}</div></section>
-  <section><h2>Cómo instalarlo</h2><ol class="pasos"><li><b>Baja el lanzador</b>Es un solo archivo: <a href="${BAJAR}">RiftFighters.exe</a>.</li><li><b>Ponlo en una carpeta vacía</b>Ahí se instala el juego. Deja libres más de 65 GB.</li><li><b>Ábrelo</b>Descarga el juego y, desde entonces, busca las actualizaciones solo.</li></ol>
+  <section><h2>Cómo instalarlo</h2><ol class="pasos"><li><b>Baja el lanzador</b>Es un solo archivo: <a href="${BAJAR}">RiftFighters.exe</a>.</li><li><b>Ponlo en una carpeta vacía</b>Ahí se instala el juego. Deja libres más de 70 GB.</li><li><b>Ábrelo</b>Descarga el juego y, desde entonces, busca las actualizaciones solo.</li></ol>
   <div class="av"><b>Windows puede decir «Windows protegió su PC»</b> la primera vez, porque el lanzador todavía no tiene firma digital. Descárgalo solo desde esta página. Para jugar en línea, los dos necesitan la misma versión.</div>
   <div class="av"><b>Jugar en línea con Steam (nuevo)</b> Con Steam abierto, toca «Conectar con Steam» en el lanzador y juega con tus amigos de Steam sin instalar una VPN. Si prefieren Radmin, sigue funcionando igual.</div></section></div>`);
   const L = P.filter(p => p.ret && p.mov > 5), otros = () => { $('#azar').innerHTML = azar(L, 6).map(tarjeta).join(''); };
@@ -298,6 +298,30 @@ async function torneo(id){
   for(const ev of ['mouseover','mouseleave','focusin']) L.addEventListener(ev, marca);
 }
 
+/* ---------- escenarios ---------- */
+const ESC = {q:'', n:24, y:0}, QUIETO = matchMedia('(prefers-reduced-motion: reduce)').matches;
+async function escenarios(){
+  const T = (await trae('escenarios.json')).map(a => ({id:a[0], nom:a[1], au:a[2], mov:a[3], bus:llano(a[1] + ' ' + a[2])}));
+  pinta(`<div class="w"><section class="uno"><h2>Escenarios</h2><p class="sub" style="margin-bottom:0">El arte de cada lugar donde se pelea, con su movimiento. Toca uno para verlo en grande.</p>
+  <div class="filtros fe"><label class="c">Buscar<input type="search" id="q" placeholder="Ej.: castillo, noche, templo" autocomplete="off"></label><button class="b" id="azar">Al azar</button></div>
+  <p class="cuenta" id="cu" aria-live="polite"></p><div class="esr" id="rej"></div><div class="mas"><button class="b" id="mas">Mostrar más</button></div></section></div>
+  <dialog class="ver" id="ver" aria-labelledby="vn"><img id="vi" alt="" width="1280" height="720"><div class="pv"><div><b id="vn"></b><small id="va"></small></div><div class="fila"><button class="b s" id="ant">Anterior</button><button class="b s" id="sig">Siguiente</button><button class="b s p" id="cer">Cerrar</button></div></div></dialog>`, 'Escenarios');
+  let L = [], k = 0; const D = $('#ver');
+  // solo se mueven los que estan a la vista
+  const ojo = new IntersectionObserver(v => v.forEach(x => { const i = x.target, a = i.dataset.a; if(a) i.src = 'esc/' + a + (x.isIntersecting ? '' : 'm') + '.webp'; }), {threshold:.6});
+  const carta = (e, i) => `<button class="es" data-i="${i}"><img src="esc/${e.id}m.webp" ${e.mov && !QUIETO ? `data-a="${e.id}"` : ''} alt="" width="640" height="360" loading="lazy" decoding="async"><b>${esc(e.nom)}</b></button>`;
+  const pon = (a, b) => { const r = $('#rej'); r.insertAdjacentHTML('beforeend', L.slice(a, b).map((e, i) => carta(e, a + i)).join('')); $$('img[data-a]', r).slice(0).forEach(i => ojo.observe(i)); $('#mas').style.display = L.length <= b ? 'none' : ''; };
+  const ver = () => { const w = palabras(ESC.q); L = T.filter(e => w.every(x => e.bus.includes(x))); ojo.disconnect(); $('#cu').textContent = plural(L.length, 'escenario', 'escenarios'); $('#rej').innerHTML = L.length ? '' : '<p>Ninguno coincide. Prueba con otra palabra.</p>'; pon(0, ESC.n); };
+  const abre = i => { k = (i + L.length) % L.length; const e = L[k]; $('#vi').src = 'esc/' + e.id + '.webp'; $('#vi').alt = 'Escenario ' + e.nom; $('#vn').textContent = e.nom; $('#va').textContent = e.au ? 'Autor: ' + e.au : ''; if(!D.open) D.showModal(); };
+  $('#q').value = ESC.q; $('#q').oninput = () => { ESC.q = $('#q').value; ESC.n = 24; ver(); };
+  $('#mas').onclick = () => { const a = ESC.n; ESC.n += 24; pon(a, ESC.n); };
+  $('#rej').onclick = e => { const b = e.target.closest('.es'); if(b) abre(+b.dataset.i); };
+  $('#azar').onclick = () => { if(L.length) abre(Math.random() * L.length | 0); };
+  $('#ant').onclick = () => abre(k - 1); $('#sig').onclick = () => abre(k + 1); $('#cer').onclick = () => D.close();
+  D.onclick = e => { if(e.target === D) D.close(); }; D.onkeydown = e => { if(e.key === 'ArrowLeft') abre(k - 1); if(e.key === 'ArrowRight') abre(k + 1); };
+  ver(); return ESC.y;
+}
+
 /* ---------- novedades ---------- */
 let VER = null;
 async function versiones(){
@@ -339,10 +363,10 @@ async function ruta(){
   let y = 0; antes = '';
   try {
     if(h.startsWith('p-')) await ficha(h.slice(2)); else if(h.startsWith('t-')) await torneo(h.slice(2));
-    else if(m) await rendimiento(); else await ({personajes:async () => { y = await catalogo(); }, torneos:listaTorneos, novedades}[h] || inicio)();
+    else if(m) await rendimiento(); else await ({personajes:async () => { y = await catalogo(); }, escenarios:async () => { y = await escenarios(); }, torneos:listaTorneos, novedades}[h] || inicio)();
   } catch(e) { pinta(`<div class="w"><section class="uno">${falla(e)}</section></div>`); }
   ocupada = false; if(otra){ otra = false; return ruta(); }
   scrollTo({top:y, behavior:'instant'}); antes = h;
 }
-addEventListener('scroll', () => { if(antes === 'personajes' && location.hash === '#personajes') CAT.y = scrollY; }, {passive:true});
+addEventListener('scroll', () => { if(antes === 'escenarios' && location.hash === '#escenarios') ESC.y = scrollY; if(antes === 'personajes' && location.hash === '#personajes') CAT.y = scrollY; }, {passive:true});
 addEventListener('hashchange', ruta); ruta();
